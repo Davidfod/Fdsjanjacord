@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cybercord - Canal de Voz e Tela</title>
+  <style>
+    * { box-sizing: border-box; font-family: sans-serif; }
+    body { background-color: #313338; color: #dbdee1; display: flex; justify-content: center; align-items: flex-start; padding-top: 40px; min-height: 100vh; margin: 0; }
+    
+    /* Layout principal adaptável: canal na esquerda, transmissões na direita */
+    .app-container { display: flex; gap: 16px; align-items: flex-start; }
+    
+    .discord-panel { background: #2b2d31; width: 340px; border-radius: 8px; padding: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.4); }
+    .server-title { font-size: 1.1em; font-weight: bold; color: #f2f3f5; margin-bottom: 15px; border-bottom: 1px solid #1e1f22; padding-bottom: 8px; }
+    
+    .profile-section { background: #1e1f22; padding: 12px; border-radius: 6px; margin-bottom: 15px; display: flex; flex-direction: column; gap: 8px; }
+    .profile-header { display: flex; align-items: center; gap: 10px; }
+    
+    /* Trava de tamanho dos avatares */
+    .user-avatar-preview { width: 42px; height: 42px; min-width: 42px; min-height: 42px; max-width: 42px; max-height: 42px; border-radius: 50%; background: #5865f2; display: flex; align-items: center; justify-content: center; font-weight: bold; color: white; flex-shrink: 0; overflow: hidden; }
+    .user-avatar-preview img, .user-avatar-preview video { width: 100% !important; height: 100% !important; object-fit: cover !important; border-radius: 50%; }
+
+    input[type="text"] { width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #383a40; background: #313338; color: white; font-size: 0.85em; }
+    input[type="text"]:focus { outline: 1px solid #5865f2; }
+
+    .file-input-label { background: #383a40; color: #dbdee1; padding: 6px 10px; border-radius: 4px; font-size: 0.8em; text-align: center; cursor: pointer; transition: background 0.2s; }
+    .file-input-label:hover { background: #474950; }
+    input[type="file"] { display: none; }
+
+    .voice-channel-btn {
+      width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+      background: #35373c; border: none; border-radius: 6px; color: #949ba4;
+      font-size: 0.95em; cursor: pointer; transition: background 0.2s, color 0.2s;
+    }
+    .voice-channel-btn:hover { background: #404249; color: #dbdee1; }
+    .voice-channel-btn.active { background: #404249; color: #23a55a; font-weight: bold; }
+    
+    .status-dot { width: 12px; height: 12px; border-radius: 50%; background: #80848e; display: inline-block; transition: background 0.2s; }
+    .status-dot.connected { background: #23a55a; box-shadow: 0 0 8px #23a55a; }
+
+    .connected-users-wrapper { margin-top: 8px; padding-left: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .user-item { display: flex; align-items: center; gap: 10px; font-size: 0.9em; color: #dbdee1; padding: 6px 8px; border-radius: 4px; background: rgba(255,255,255,0.03); }
+    
+    .user-avatar { width: 34px; height: 34px; min-width: 34px; min-height: 34px; max-width: 34px; max-height: 34px; border-radius: 50%; background: #5865f2; display: flex; align-items: center; justify-content: center; font-size: 0.8em; color: white; flex-shrink: 0; overflow: hidden; }
+    .user-avatar img, .user-avatar video { width: 100% !important; height: 100% !important; object-fit: cover !important; border-radius: 50%; }
+
+    /* Área no CANTO DIREITO reservada para as telas */
+    #screens-side-panel { display: flex; flex-direction: column; gap: 12px; width: 320px; }
+    
+    .screen-card { background: #2b2d31; padding: 10px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.4); display: flex; flex-direction: column; gap: 8px; }
+    .screen-card-title { font-size: 0.85em; font-weight: bold; color: #23a55a; display: flex; align-items: center; gap: 6px; }
+    .remote-screen-video { width: 100%; border-radius: 6px; background: #000; height: 180px; object-fit: contain; }
+
+    .controls { margin-top: 15px; display: flex; flex-direction: column; gap: 8px; }
+    .btn-action { color: white; border: none; padding: 8px; border-radius: 4px; cursor: pointer; font-size: 0.85em; font-weight: bold; }
+    .btn-save { background: #5865f2; }
+    .btn-save:hover { background: #4752c4; }
+    .btn-share { background: #4f545c; display: none; }
+    .btn-share:hover { background: #686d73; }
+    .btn-share.sharing { background: #23a55a; }
+    .btn-disconnect { background: #da373c; display: none; }
+    .btn-disconnect:hover { background: #a1282c; }
+  </style>
+</head>
+<body>
+
+  <div class="app-container">
+    <!-- LADO ESQUERDO: Painel da chamada de voz -->
+    <div class="discord-panel">
+      <div class="server-title">Servidor Geral</div>
+      
+      <div class="profile-section">
+        <div class="profile-header">
+          <div id="avatar-preview" class="user-avatar-preview">U</div>
+          <input type="text" id="username" placeholder="Seu apelido..." onchange="saveProfile()">
+        </div>
+        
+        <label class="file-input-label" for="avatar-file">📁 Escolher Foto, GIF ou Vídeo</label>
+        <input type="file" id="avatar-file" accept="image/*,video/*" onchange="handleFileSelect(event)">
+        
+        <input type="text" id="avatar-url" placeholder="Ou cole a URL..." onchange="saveProfile()">
+        <button class="btn-action btn-save" onclick="saveProfile()">Salvar Perfil</button>
+      </div>
+
+      <button id="voice-btn" class="voice-channel-btn" onclick="toggleVoice()">
+        <span id="dot" class="status-dot"></span>
+        <span id="channel-name">🔊 Geral (Conectar)</span>
+      </button>
+
+      <div class="connected-users-wrapper" id="users-list"></div>
+
+      <div class="controls">
+        <button id="share-btn" class="btn-action btn-share" onclick="toggleScreenShare()">🖥️ Compartilhar Tela</button>
+        <button id="disconnect-btn" class="btn-action btn-disconnect" onclick="leaveCall()">Desconectar</button>
+      </div>
+
+      <div id="audio-container"></div>
+    </div>
+
+    <!-- LADO DIREITO: Telas compartilhadas empilhadas para baixo -->
+    <div id="screens-side-panel"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyDegW2sEjWvx3Ih7U6vs45Gp8PeXyfJ9Ow",
+      authDomain: "cyber-a41d9.firebaseapp.com",
+      databaseURL: "https://cyber-a41d9-default-rtdb.firebaseio.com",
+      projectId: "cyber-a41d9",
+      storageBucket: "cyber-a41d9.firebasestorage.app",
+      messagingSenderId: "563443982918",
+      appId: "1:563443982918:web:07793ae577445a0c9ee047"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+    const roomRef = database.ref("sala_geral");
+
+    let peer = null;
+    let localStream = null;
+    let screenStream = null;
+    let myPeerId = null;
+    let inCall = false;
+    let isSharingScreen = false;
+    let currentAvatarMedia = '';
+    const activeCalls = {};
+    const connectedUsersData = {};
+
+    window.onload = () => {
+      const savedName = localStorage.getItem('cyber_name') || 'Usuário';
+      currentAvatarMedia = localStorage.getItem('cyber_avatar') || '';
+
+      document.getElementById('username').value = savedName;
+      if (currentAvatarMedia.startsWith('http')) {
+        document.getElementById('avatar-url').value = currentAvatarMedia;
+      }
+      updateAvatarPreview(savedName, currentAvatarMedia);
+    };
+
+    function handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        currentAvatarMedia = e.target.result;
+        document.getElementById('avatar-url').value = '';
+        saveProfile();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function saveProfile() {
+      const name = document.getElementById('username').value.trim() || 'Usuário';
+      const urlInput = document.getElementById('avatar-url').value.trim();
+
+      if (urlInput) currentAvatarMedia = urlInput;
+
+      localStorage.setItem('cyber_name', name);
+      localStorage.setItem('cyber_avatar', currentAvatarMedia);
+
+      updateAvatarPreview(name, currentAvatarMedia);
+
+      if (inCall && myPeerId) {
+        roomRef.child(myPeerId).update({ name, avatar: currentAvatarMedia });
+      }
+    }
+
+    function renderAvatarHTML(name, mediaUrl, customClass = "user-avatar") {
+      if (!mediaUrl) {
+        return `<div class="${customClass}">${name.charAt(0).toUpperCase()}</div>`;
+      }
+
+      const isVideo = mediaUrl.startsWith('data:video') || mediaUrl.match(/\.(mp4|webm|ogg)$/i);
+
+      if (isVideo) {
+        return `<div class="${customClass}"><video src="${mediaUrl}" autoplay loop muted playsinline></video></div>`;
+      } else {
+        return `<div class="${customClass}"><img src="${mediaUrl}" onerror="this.src=''; this.parentElement.innerText='${name.charAt(0).toUpperCase()}';"></div>`;
+      }
+    }
+
+    function updateAvatarPreview(name, mediaUrl) {
+      const preview = document.getElementById('avatar-preview');
+      preview.innerHTML = renderAvatarHTML(name, mediaUrl, "user-avatar-preview");
+    }
+
+    async function getMicrophonePermission() {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        return true;
+      } catch (err) {
+        alert("Permissão do microfone negada ou indisponível.");
+        return false;
+      }
+    }
+
+    async function toggleVoice() {
+      if (inCall) return;
+      
+      const hasMic = await getMicrophonePermission();
+      if (!hasMic) return;
+
+      saveProfile();
+      const username = localStorage.getItem('cyber_name');
+      const avatarData = localStorage.getItem('cyber_avatar');
+
+      peer = new Peer();
+
+      peer.on('open', (id) => {
+        myPeerId = id;
+        inCall = true;
+        updateUI(true);
+
+        const userRef = roomRef.child(id);
+        userRef.set({ name: username, avatar: avatarData, peerId: id });
+        userRef.onDisconnect().remove();
+
+        peer.on('call', (call) => {
+          call.answer(localStream);
+          call.on('stream', (remoteStream) => handleRemoteStream(call.peer, remoteStream));
+          activeCalls[call.peer] = call;
+        });
+
+        roomRef.once('value', (snapshot) => {
+          const users = snapshot.val();
+          if (users) {
+            Object.keys(users).forEach((otherId) => {
+              if (otherId !== myPeerId && !activeCalls[otherId]) {
+                const call = peer.call(otherId, localStream);
+                call.on('stream', (remoteStream) => handleRemoteStream(otherId, remoteStream));
+                activeCalls[otherId] = call;
+              }
+            });
+          }
+        });
+      });
+    }
+
+    // Gerencia o recebimento de vídeos e áudios
+    function handleRemoteStream(peerId, stream) {
+      const hasVideo = stream.getVideoTracks().length > 0;
+
+      if (hasVideo) {
+        renderScreenCard(peerId, stream);
+      } else {
+        let audio = document.getElementById(`audio-${peerId}`);
+        if (!audio) {
+          audio = document.createElement('audio');
+          audio.id = `audio-${peerId}`;
+          audio.autoplay = true;
+          document.getElementById('audio-container').appendChild(audio);
+        }
+        audio.srcObject = stream;
+      }
+    }
+
+    // Cria o card de tela no painel da DIREITA
+    function renderScreenCard(peerId, stream) {
+      const container = document.getElementById('screens-side-panel');
+      let card = document.getElementById(`card-screen-${peerId}`);
+      
+      if (!card) {
+        card = document.createElement('div');
+        card.id = `card-screen-${peerId}`;
+        card.className = 'screen-card';
+
+        const userName = connectedUsersData[peerId] ? connectedUsersData[peerId].name : 'Usuário';
+        
+        card.innerHTML = `
+          <div class="screen-card-title">🎥 Transmissão de ${userName}</div>
+          <video id="video-screen-${peerId}" class="remote-screen-video" autoplay playsinline></video>
+        `;
+        container.appendChild(card);
+      }
+
+      const video = document.getElementById(`video-screen-${peerId}`);
+      if (video) video.srcObject = stream;
+    }
+
+    function removeScreenCard(peerId) {
+      const card = document.getElementById(`card-screen-${peerId}`);
+      if (card) card.remove();
+    }
+
+    // Alternar o compartilhamento de tela
+    async function toggleScreenShare() {
+      if (!inCall) return;
+
+      if (isSharingScreen) {
+        stopScreenShare();
+        return;
+      }
+
+      try {
+        screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        isSharingScreen = true;
+
+        const shareBtn = document.getElementById('share-btn');
+        shareBtn.classList.add('sharing');
+        shareBtn.innerText = "🛑 Parar Transmissão";
+
+        // Exibe a própria tela no painel da direita para o próprio usuário também
+        renderScreenCard(myPeerId, screenStream);
+
+        // Transmite para todos os conectados
+        Object.keys(activeCalls).forEach(peerId => {
+          peer.call(peerId, screenStream);
+        });
+
+        screenStream.getVideoTracks()[0].onended = () => {
+          stopScreenShare();
+        };
+
+      } catch (err) {
+        console.log("Compartilhamento cancelado.");
+      }
+    }
+
+    function stopScreenShare() {
+      if (screenStream) {
+        screenStream.getTracks().forEach(track => track.stop());
+        screenStream = null;
+      }
+      isSharingScreen = false;
+
+      removeScreenCard(myPeerId);
+
+      const shareBtn = document.getElementById('share-btn');
+      shareBtn.classList.remove('sharing');
+      shareBtn.innerText = "🖥️ Compartilhar Tela";
+
+      // Retorna a conexão para apenas áudio
+      Object.keys(activeCalls).forEach(peerId => {
+        peer.call(peerId, localStream);
+      });
+    }
+
+    function leaveCall() {
+      if (!inCall) return;
+
+      if (isSharingScreen) stopScreenShare();
+
+      if (localStream) {
+        localStream.getTracks().forEach(track => track.stop());
+        localStream = null;
+      }
+
+      Object.keys(activeCalls).forEach(peerId => {
+        if (activeCalls[peerId]) activeCalls[peerId].close();
+        delete activeCalls[peerId];
+      });
+
+      if (peer) {
+        peer.destroy();
+        peer = null;
+      }
+
+      if (myPeerId) {
+        roomRef.child(myPeerId).remove();
+        myPeerId = null;
+      }
+
+      document.getElementById('audio-container').innerHTML = '';
+      document.getElementById('screens-side-panel').innerHTML = '';
+      inCall = false;
+      updateUI(false);
+    }
+
+    // Sincronização em tempo real do Firebase
+    roomRef.on('value', (snapshot) => {
+      const usersListDiv = document.getElementById('users-list');
+      usersListDiv.innerHTML = '';
+      const users = snapshot.val();
+
+      if (users) {
+        Object.keys(users).forEach((id) => {
+          const user = users[id];
+          connectedUsersData[id] = user; // Guarda dados do usuário para o título da transmissão
+
+          const item = document.createElement('div');
+          item.className = 'user-item';
+
+          const avatarHTML = renderAvatarHTML(user.name, user.avatar);
+
+          item.innerHTML = `
+            ${avatarHTML}
+            <span>${user.name}</span>
+          `;
+          usersListDiv.appendChild(item);
+        });
+      } else {
+        document.getElementById('screens-side-panel').innerHTML = '';
+      }
+    });
+
+    function updateUI(connected) {
+      const voiceBtn = document.getElementById('voice-btn');
+      const dot = document.getElementById('dot');
+      const channelName = document.getElementById('channel-name');
+      const disconnectBtn = document.getElementById('disconnect-btn');
+      const shareBtn = document.getElementById('share-btn');
+
+      if (connected) {
+        voiceBtn.classList.add('active');
+        dot.classList.add('connected');
+        channelName.innerText = "🔊 Geral (Conectado)";
+        disconnectBtn.style.display = 'block';
+        shareBtn.style.display = 'block';
+      } else {
+        voiceBtn.classList.remove('active');
+        dot.classList.remove('connected');
+        channelName.innerText = "🔊 Geral (Conectar)";
+        disconnectBtn.style.display = 'none';
+        shareBtn.style.display = 'none';
+      }
+    }
+
+    window.addEventListener('beforeunload', leaveCall);
+  </script>
+</body>
+</html>
